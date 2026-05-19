@@ -1,0 +1,55 @@
+.ptype-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 1rem;
+}
+
+.ptype-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.35rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+.ptype-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(201, 162, 39, 0.4);
+  box-shadow: var(--shadow);
+}
+
+.ptype-leasehold {
+  border-color: rgba(59, 130, 246, 0.25);
+}
+
+.ptype-leasehold:hover {
+  border-color: rgba(59, 130, 246, 0.5);
+}
+
+.ptype-icon {
+  font-size: 2rem;
+  margin-bottom: 0.5rem;
+}
+
+.ptype-card h3 {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  margin-bottom: 0.35rem;
+  color: var(--gold-light);
+}
+
+.ptype-card p {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  flex: 1;
+  line-height: 1.5;
+}
+
+.ptype-cta {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--gold);
+}

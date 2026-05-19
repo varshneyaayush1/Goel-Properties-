@@ -1,0 +1,33 @@
+.buy-rent-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.brt-tab {
+  padding: 0.65rem 1.25rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+  transition: all 0.2s;
+}
+
+.brt-tab:hover {
+  border-color: var(--gold);
+  color: var(--gold-light);
+}
+
+.brt-tab.active {
+  background: linear-gradient(135deg, var(--gold), #a8841a);
+  color: #0c0f14;
+  border-color: transparent;
+}
+
+.brt-rent.active {
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  color: #fff;
+}
