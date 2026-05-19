@@ -345,7 +345,7 @@ const ROHINI_SAMPLES = [
 ];
 
 export async function migrateContentV3() {
-  const [rows] = await pool.query("SELECT value FROM meta WHERE key = 'content_version'");
+  const [rows] = await pool.query("SELECT value FROM meta WHERE `key` = 'content_version'");
   if (rows[0]?.value === '3') return;
 
   await pool.query('DELETE FROM properties');
