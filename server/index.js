@@ -8,6 +8,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import {
+  initDb,
   syncAdminCredentials,
   getAdminByUsername,
   getAllProperties,
@@ -32,10 +33,6 @@ if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
 const ADMIN_USER = process.env.ADMIN_USERNAME || 'goeladmin';
 const ADMIN_PASS = process.env.ADMIN_PASSWORD || 'Goel@Rohini2026';
-
-syncAdminCredentials(ADMIN_USER, ADMIN_PASS);
-migrateContentV3();
-seedSampleProperties();
 
 const storage = multer.diskStorage({
   destination: uploadsDir,
@@ -90,42 +87,70 @@ app.get('/api/config', (_req, res) => {
   });
 });
 
-app.get('/api/properties', (_req, res) => {
-  res.json(getAllProperties());
-});
-
-app.get('/api/properties/:id', (req, res) => {
-  const property = getPropertyById(Number(req.params.id));
-  if (!property) return res.status(404).json({ error: 'Property not found' });
-  res.json(property);
-});
-
-app.post('/api/admin/login', (req, res) => {
-  const { username, password } = req.body;
-  const admin = getAdminByUsername(username);
-  if (!admin || !bcrypt.compareSync(password, admin.password_hash)) {
-    return res.status(401).json({ error: 'Invalid username or password' });
+app.get('/api/properties', async (_req, res) => {
+  try {
+    const list = await getAllProperties();
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-  const token = jwt.sign({ id: admin.id, username: admin.username }, JWT_SECRET, { expiresIn: '7d' });
-  res.json({ token, username: admin.username });
 });
 
-app.post('/api/admin/properties', authMiddleware, (req, res) => {
-  const property = createProperty(req.body);
-  res.status(201).json(property);
+app.get('/api/properties/:id', async (req, res) => {
+  try {
+    const property = await getPropertyById(Number(req.params.id));
+    if (!property) return res.status(404).json({ error: 'Property not found' });
+    res.json(property);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
-app.put('/api/admin/properties/:id', authMiddleware, (req, res) => {
-  const id = Number(req.params.id);
-  if (!getPropertyById(id)) return res.status(404).json({ error: 'Property not found' });
-  res.json(updateProperty(id, req.body));
+app.post('/api/admin/login', async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    const admin = await getAdminByUsername(username);
+    if (!admin || !bcrypt.compareSync(password, admin.password_hash)) {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
+    const token = jwt.sign({ id: admin.id, username: admin.username }, JWT_SECRET, { expiresIn: '7d' });
+    res.json({ token, username: admin.username });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
-app.delete('/api/admin/properties/:id', authMiddleware, (req, res) => {
-  const id = Number(req.params.id);
-  if (!getPropertyById(id)) return res.status(404).json({ error: 'Property not found' });
-  deleteProperty(id);
-  res.json({ success: true });
+app.post('/api/admin/properties', authMiddleware, async (req, res) => {
+  try {
+    const property = await createProperty(req.body);
+    res.status(201).json(property);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/admin/properties/:id', authMiddleware, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await getPropertyById(id);
+    if (!existing) return res.status(404).json({ error: 'Property not found' });
+    const updated = await updateProperty(id, req.body);
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/properties/:id', authMiddleware, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await getPropertyById(id);
+    if (!existing) return res.status(404).json({ error: 'Property not found' });
+    await deleteProperty(id);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/admin/upload', authMiddleware, upload.array('files', 20), (req, res) => {
@@ -137,6 +162,25 @@ app.use((err, _req, res, _next) => {
   res.status(400).json({ error: err.message || 'Upload failed' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Goel Property API running on http://localhost:${PORT}`);
-});
+// Database Initialization & Startup Wrapper
+async function startServer() {
+  try {
+    console.log('Connecting to MySQL database...');
+    await initDb();
+    console.log('MySQL Database initialized successfully.');
+
+    await syncAdminCredentials(ADMIN_USER, ADMIN_PASS);
+    await migrateContentV3();
+    await seedSampleProperties();
+    console.log('Admin sync and content migrations completed.');
+
+    app.listen(PORT, () => {
+      console.log(`Goel Property API running on http://localhost:${PORT}`);
+    });
+  } catch (error) {
+    console.error('Failed to initialize database or start server:', error);
+    process.exit(1);
+  }
+}
+
+startServer();

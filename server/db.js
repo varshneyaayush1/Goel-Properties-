@@ -1,133 +1,177 @@
-import Database from 'better-sqlite3';
+import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const db = new Database(path.join(__dirname, 'goel-property.db'));
+dotenv.config();
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS admin (
-    id INTEGER PRIMARY KEY,
-    username TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL
-  );
+const {
+  DB_HOST = 'localhost',
+  DB_USER = 'root',
+  DB_PASSWORD = '',
+  DB_PORT = 3306,
+  DB_NAME = 'goel_property',
+} = process.env;
 
-  CREATE TABLE IF NOT EXISTS properties (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL,
-    price REAL NOT NULL,
-    location TEXT NOT NULL,
-    sector TEXT DEFAULT '',
-    property_type TEXT NOT NULL DEFAULT 'Flat',
-    ownership_type TEXT NOT NULL DEFAULT 'Freehold',
-    bedrooms INTEGER DEFAULT 0,
-    bathrooms INTEGER DEFAULT 0,
-    area_sqft REAL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'For Sale',
-    featured INTEGER NOT NULL DEFAULT 0,
-    images TEXT NOT NULL DEFAULT '[]',
-    video_url TEXT DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
+let pool;
 
-  CREATE TABLE IF NOT EXISTS meta (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  );
-`);
+export async function initDb() {
+  // Connect to MySQL server without database first to ensure the database exists
+  const connection = await mysql.createConnection({
+    host: DB_HOST,
+    user: DB_USER,
+    password: DB_PASSWORD,
+    port: Number(DB_PORT),
+  });
 
-try {
-  db.prepare('ALTER TABLE properties ADD COLUMN sector TEXT DEFAULT ""').run();
-} catch {
-  /* exists */
+  await connection.query(`CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\``);
+  await connection.end();
+
+  // Create the main database pool
+  pool = mysql.createPool({
+    host: DB_HOST,
+    user: DB_USER,
+    password: DB_PASSWORD,
+    database: DB_NAME,
+    port: Number(DB_PORT),
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0,
+  });
+
+  // Create tables in MySQL format
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS admin (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      username VARCHAR(255) UNIQUE NOT NULL,
+      password_hash VARCHAR(255) NOT NULL
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS properties (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      title VARCHAR(255) NOT NULL,
+      description TEXT NOT NULL,
+      price DECIMAL(15, 2) NOT NULL,
+      location VARCHAR(255) NOT NULL,
+      sector VARCHAR(50) DEFAULT '',
+      property_type VARCHAR(100) NOT NULL DEFAULT 'Flat',
+      ownership_type VARCHAR(100) NOT NULL DEFAULT 'Freehold',
+      bedrooms INT DEFAULT 0,
+      bathrooms INT DEFAULT 0,
+      area_sqft DECIMAL(10, 2) DEFAULT 0.00,
+      status VARCHAR(50) NOT NULL DEFAULT 'For Sale',
+      featured TINYINT NOT NULL DEFAULT 0,
+      images TEXT NOT NULL,
+      video_url VARCHAR(500) DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS meta (
+      \`key\` VARCHAR(255) PRIMARY KEY,
+      \`value\` VARCHAR(255) NOT NULL
+    );
+  `);
 }
-try {
-  db.prepare('ALTER TABLE properties ADD COLUMN ownership_type TEXT DEFAULT "Freehold"').run();
-} catch {
-  /* exists */
-}
 
-export function syncAdminCredentials(username, password) {
+export async function syncAdminCredentials(username, password) {
   const hash = bcrypt.hashSync(password, 10);
-  const row = db.prepare('SELECT id FROM admin LIMIT 1').get();
-  if (row) {
-    db.prepare('UPDATE admin SET username = ?, password_hash = ? WHERE id = ?').run(username, hash, row.id);
+  const [rows] = await pool.query('SELECT id FROM admin LIMIT 1');
+  if (rows.length > 0) {
+    await pool.query('UPDATE admin SET username = ?, password_hash = ? WHERE id = ?', [username, hash, rows[0].id]);
   } else {
-    db.prepare('INSERT INTO admin (username, password_hash) VALUES (?, ?)').run(username, hash);
+    await pool.query('INSERT INTO admin (username, password_hash) VALUES (?, ?)', [username, hash]);
   }
 }
 
-export function getAdminByUsername(username) {
-  return db.prepare('SELECT * FROM admin WHERE username = ?').get(username);
+export async function getAdminByUsername(username) {
+  const [rows] = await pool.query('SELECT * FROM admin WHERE username = ?', [username]);
+  return rows[0] || null;
 }
 
-export function getAllProperties() {
-  return db.prepare('SELECT * FROM properties ORDER BY featured DESC, created_at DESC').all().map(parseProperty);
+export async function getAllProperties() {
+  const [rows] = await pool.query('SELECT * FROM properties ORDER BY featured DESC, created_at DESC');
+  return rows.map(parseProperty);
 }
 
-export function getPropertyById(id) {
-  const row = db.prepare('SELECT * FROM properties WHERE id = ?').get(id);
-  return row ? parseProperty(row) : null;
+export async function getPropertyById(id) {
+  const [rows] = await pool.query('SELECT * FROM properties WHERE id = ?', [id]);
+  return rows[0] ? parseProperty(rows[0]) : null;
 }
 
-export function createProperty(data) {
-  const stmt = db.prepare(`
+export async function createProperty(data) {
+  const [result] = await pool.query(`
     INSERT INTO properties (title, description, price, location, sector, property_type, ownership_type, bedrooms, bathrooms, area_sqft, status, featured, images, video_url)
-    VALUES (@title, @description, @price, @location, @sector, @property_type, @ownership_type, @bedrooms, @bathrooms, @area_sqft, @status, @featured, @images, @video_url)
-  `);
-  const result = stmt.run({
-    ...data,
-    sector: data.sector || '',
-    ownership_type: data.ownership_type || 'Freehold',
-    images: JSON.stringify(data.images || []),
-    featured: data.featured ? 1 : 0,
-  });
-  return getPropertyById(result.lastInsertRowid);
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `, [
+    data.title,
+    data.description,
+    Number(data.price),
+    data.location,
+    data.sector || '',
+    data.property_type || 'Flat',
+    data.ownership_type || 'Freehold',
+    Number(data.bedrooms || 0),
+    Number(data.bathrooms || 0),
+    Number(data.area_sqft || 0),
+    data.status || 'For Sale',
+    data.featured ? 1 : 0,
+    JSON.stringify(data.images || []),
+    data.video_url || '',
+  ]);
+  return getPropertyById(result.insertId);
 }
 
-export function updateProperty(id, data) {
-  const stmt = db.prepare(`
+export async function updateProperty(id, data) {
+  await pool.query(`
     UPDATE properties SET
-      title = @title,
-      description = @description,
-      price = @price,
-      location = @location,
-      sector = @sector,
-      property_type = @property_type,
-      ownership_type = @ownership_type,
-      bedrooms = @bedrooms,
-      bathrooms = @bathrooms,
-      area_sqft = @area_sqft,
-      status = @status,
-      featured = @featured,
-      images = @images,
-      video_url = @video_url,
-      updated_at = datetime('now')
-    WHERE id = @id
-  `);
-  stmt.run({
+      title = ?,
+      description = ?,
+      price = ?,
+      location = ?,
+      sector = ?,
+      property_type = ?,
+      ownership_type = ?,
+      bedrooms = ?,
+      bathrooms = ?,
+      area_sqft = ?,
+      status = ?,
+      featured = ?,
+      images = ?,
+      video_url = ?
+    WHERE id = ?
+  `, [
+    data.title,
+    data.description,
+    Number(data.price),
+    data.location,
+    data.sector || '',
+    data.property_type || 'Flat',
+    data.ownership_type || 'Freehold',
+    Number(data.bedrooms || 0),
+    Number(data.bathrooms || 0),
+    Number(data.area_sqft || 0),
+    data.status || 'For Sale',
+    data.featured ? 1 : 0,
+    JSON.stringify(data.images || []),
+    data.video_url || '',
     id,
-    ...data,
-    sector: data.sector || '',
-    ownership_type: data.ownership_type || 'Freehold',
-    images: JSON.stringify(data.images || []),
-    featured: data.featured ? 1 : 0,
-  });
+  ]);
   return getPropertyById(id);
 }
 
-export function deleteProperty(id) {
-  return db.prepare('DELETE FROM properties WHERE id = ?').run(id);
+export async function deleteProperty(id) {
+  return await pool.query('DELETE FROM properties WHERE id = ?', [id]);
 }
 
 function parseProperty(row) {
   return {
     ...row,
     featured: Boolean(row.featured),
-    images: JSON.parse(row.images || '[]'),
+    images: typeof row.images === 'string' ? JSON.parse(row.images || '[]') : row.images,
     price: Number(row.price),
     bedrooms: Number(row.bedrooms),
     bathrooms: Number(row.bathrooms),
@@ -300,20 +344,24 @@ const ROHINI_SAMPLES = [
   },
 ];
 
-export function migrateContentV3() {
-  const version = db.prepare("SELECT value FROM meta WHERE key = 'content_version'").get();
-  if (version?.value === '3') return;
+export async function migrateContentV3() {
+  const [rows] = await pool.query("SELECT value FROM meta WHERE key = 'content_version'");
+  if (rows[0]?.value === '3') return;
 
-  db.prepare('DELETE FROM properties').run();
-  for (const p of ROHINI_SAMPLES) createProperty(p);
-  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('content_version', '3')").run();
+  await pool.query('DELETE FROM properties');
+  for (const p of ROHINI_SAMPLES) {
+    await createProperty(p);
+  }
+  await pool.query("INSERT INTO meta (\`key\`, \`value\`) VALUES ('content_version', '3') ON DUPLICATE KEY UPDATE \`value\` = '3'");
 }
 
-export function seedSampleProperties() {
-  const count = db.prepare('SELECT COUNT(*) as c FROM properties').get().c;
-  if (count > 0) return;
-  for (const p of ROHINI_SAMPLES) createProperty(p);
-  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('content_version', '3')").run();
+export async function seedSampleProperties() {
+  const [rows] = await pool.query('SELECT COUNT(*) as c FROM properties');
+  if (rows[0].c > 0) return;
+  for (const p of ROHINI_SAMPLES) {
+    await createProperty(p);
+  }
+  await pool.query("INSERT INTO meta (\`key\`, \`value\`) VALUES ('content_version', '3') ON DUPLICATE KEY UPDATE \`value\` = '3'");
 }
 
-export default db;
+export default pool;
