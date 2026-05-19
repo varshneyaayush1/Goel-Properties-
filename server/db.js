@@ -5,11 +5,11 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const {
-  DB_HOST = 'localhost',
-  DB_USER = 'root',
-  DB_PASSWORD = '',
-  DB_PORT = 3306,
-  DB_NAME = 'goel_property',
+  DB_HOST = process.env.MYSQLHOST || 'localhost',
+  DB_USER = process.env.MYSQLUSER || 'root',
+  DB_PASSWORD = process.env.MYSQLPASSWORD || '',
+  DB_PORT = process.env.MYSQLPORT || 3306,
+  DB_NAME = process.env.MYSQLDATABASE || 'goel_property',
 } = process.env;
 
 let pool;

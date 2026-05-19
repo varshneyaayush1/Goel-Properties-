@@ -1,4 +1,16 @@
-const API = '/api';
+export const API_BASE_URL = import.meta.env.VITE_API_URL || '';
+const API = `${API_BASE_URL}/api`;
+
+function formatPropertyUrls(p) {
+  if (!p) return p;
+  return {
+    ...p,
+    images: (p.images || []).map((img) =>
+      img.startsWith('/uploads') ? `${API_BASE_URL}${img}` : img
+    ),
+    video_url: p.video_url?.startsWith('/uploads') ? `${API_BASE_URL}${p.video_url}` : p.video_url,
+  };
+}
 
 export async function fetchConfig() {
   const res = await fetch(`${API}/config`);
@@ -9,13 +21,15 @@ export async function fetchConfig() {
 export async function fetchProperties() {
   const res = await fetch(`${API}/properties`);
   if (!res.ok) throw new Error('Failed to load properties');
-  return res.json();
+  const data = await res.json();
+  return (data || []).map(formatPropertyUrls);
 }
 
 export async function fetchProperty(id) {
   const res = await fetch(`${API}/properties/${id}`);
   if (!res.ok) throw new Error('Property not found');
-  return res.json();
+  const data = await res.json();
+  return formatPropertyUrls(data);
 }
 
 export function getToken() {
@@ -53,7 +67,7 @@ export async function adminCreateProperty(payload) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to create');
-  return data;
+  return formatPropertyUrls(data);
 }
 
 export async function adminUpdateProperty(id, payload) {
@@ -64,7 +78,7 @@ export async function adminUpdateProperty(id, payload) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to update');
-  return data;
+  return formatPropertyUrls(data);
 }
 
 export async function adminDeleteProperty(id) {
@@ -87,5 +101,5 @@ export async function adminUploadFiles(fileList) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Upload failed');
-  return data.files;
+  return (data.files || []).map((file) => `${API_BASE_URL}${file}`);
 }
